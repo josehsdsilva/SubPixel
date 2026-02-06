@@ -43,20 +43,24 @@ This project also serves as a learning exercise for **Unity transparent overlays
 
 ### Platform
 - Windows 10/11 only
-- Unity 6.3 LTS (URP or Built-in RP)
+- Unity 6.3 LTS — **Built-in Render Pipeline** (NOT URP — URP overwrites framebuffer alpha)
+- Graphics API: **Direct3D11 explicit** (not automatic)
 - .NET / C# scripting backend
 
-### Unity Project Settings
+### Unity Project Settings (all critical for DWM transparency)
 - Resolution: Match desktop resolution
 - Fullscreen Mode: **Fullscreen Window** (borderless)
-- Background color: **Fully transparent (0,0,0,0)**
-- Allow resolution dialog: No
 - Run in Background: **Yes**
+- Color Space: **Gamma** (not Linear)
+- **Use DXGI Flip Model Swapchain: OFF** (DWM can't read alpha with flip model)
+- **Preserve Framebuffer Alpha: ON** (Unity must keep alpha channel intact)
+- Graphics API: **D3D11 explicit** (disable Auto Graphics API)
 
 ### Camera Setup
 - Clear Flags: **Solid Color**
-- Background: **(0, 0, 0, 0)** — fully transparent
-- Orthographic projection matching screen pixel dimensions
+- Background: **(0, 0, 0, 0)** — transparent black for DWM alpha compositing
+- Orthographic projection: size = `Screen.height / 2f` for 1:1 pixel mapping
+- Position: `(Screen.width/2, Screen.height/2, -10)` — centers on screen
 
 ---
 
@@ -64,10 +68,9 @@ This project also serves as a learning exercise for **Unity transparent overlays
 
 ```
 Assets/
-├── Plugins/
-│   └── Win32/
-│       └── NativeWindowManager.cs    # P/Invoke wrappers for user32.dll, dwmapi.dll
 ├── Scripts/
+│   ├── Win32/
+│   │   └── NativeWindowManager.cs    # P/Invoke wrappers for user32.dll, dwmapi.dll
 │   ├── Core/
 │   │   ├── TransparentWindowController.cs  # Makes Unity window transparent + topmost + click-through
 │   │   └── AppBootstrapper.cs              # Initialization sequence
@@ -277,12 +280,19 @@ When enumerating windows, we need to exclude the SubPixel Unity window itself. S
 
 ---
 
-## Phase 1 — MVP (Start Here)
+## Phase 1 — MVP ✅ IMPLEMENTED
 
-1. Create the Unity project with the transparent overlay window (TransparentWindowController)
-2. Render a simple colored square sprite as the pet
-3. Make it walk randomly around the screen
-4. Verify: transparent background, topmost, click-through works
+Scripts created:
+- `Assets/Scripts/Win32/NativeWindowManager.cs` — Win32 P/Invoke (GetActiveWindow, SetWindowLong, SetLayeredWindowAttributes, DwmExtendFrameIntoClientArea, SetWindowPos)
+- `Assets/Scripts/Config/PetSettings.cs` — ScriptableObject with movement, exclusion, visuals, performance settings
+- `Assets/Scripts/Core/TransparentWindowController.cs` — Color key transparency (magenta), topmost, click-through. Guarded with `#if !UNITY_EDITOR`
+- `Assets/Scripts/Core/AppBootstrapper.cs` — Initialization sequence: performance settings → camera 1:1 pixel setup → window transparency → pet init
+- `Assets/Scripts/Pet/PetController.cs` — State machine (Idle→Walking→Lingering) with color cycling via HSV
+
+Key patterns:
+- **Explicit initialization**: AppBootstrapper calls `Initialize()` on controllers in order. PetController starts `enabled = false`, enabled after init.
+- **1:1 pixel mapping**: Camera ortho size = `Screen.height / 2f`, position centered on screen. World units = screen pixels.
+- **DWM alpha approach**: Camera clears to `(0,0,0,0)`, `DwmExtendFrameIntoClientArea` with margins=-1 makes alpha=0 pixels transparent. DXGI flip model swapchain must be disabled in Player Settings.
 
 ## Phase 2 — Desktop Awareness
 
